@@ -1,3 +1,7 @@
+## 2026-11-29 — Producción: Wishlist V17
+
+Pase autorizado por usuario. Actualización limitada a Wishlist: autenticación independiente, boda activa, estado de compra compartido, restauración autorizada en tarjetas y marca de agua interna. Sin cambios de esquema, reglas, Firebase ni Worker. Respaldo Git: backup/pre-wishlist-v17-20261129. Validación sintáctica realizada; prueba de sesión y compra real pendiente.
+
 ## 2026-11-16 — Wishlist PROD: botones de compra en lista compartida
 
 - Cambio incremental sobre el Wishlist ya integrado en main: vista pública muestra Ir al regalo y Marcar como comprado, con confirmación, borde rosa rojizo, etiqueta COMPRADO y contenido atenuado.

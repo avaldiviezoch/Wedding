@@ -1,10 +1,9 @@
 import { auth, authPersistenceReady } from '../../services/firebase-client.js';
-import { listWeddingContexts } from '../../services/wedding-context.js';
-import { readPlannerStorageKey, subscribePlannerStorageKey, writePlannerStorageKey } from '../../services/planner-cloud.js';
+let planner;
 import { weddingCapabilities } from '../../core/app/permissions.js';
 import { wishlistPublicId } from './share-link.js?v=2';
 import {
-  GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult,
+  GoogleAuthProvider, onAuthStateChanged, signInWithPopup, getRedirectResult,
   signInWithEmailAndPassword, signOut
 } from 'https://www.gstatic.com/firebasejs/12.17.1/firebase-auth.js';
 
@@ -18,6 +17,44 @@ let onUpdated=()=>{};
 let legacyListId='';
 let legacySnapshot=[];
 let currentPublicId='';
+let activeMode=false;
+let publishedIds=new Set(),canonicalList='',purchaseOnline=false;
+let purchased=new Set(),purchaseTimer=null,purchaseRead=0,resetting=new Set();
+async function refreshPurchases(){
+  if(!context)return;
+  const selected=context, generation=epoch, read=++purchaseRead;
+  try{
+    const id=await wishlistPublicId(selected.id);
+    const response=await fetch(new URL('/api/list?list='+id,API),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    const result=await response.json();
+    if(generation!==epoch||read!==purchaseRead)return;
+    canonicalList=id;
+    if(response.status===404){purchased.clear();publishedIds.clear();purchaseOnline=false;}
+    else if(response.ok&&result.ok&&Array.isArray(result.purchased)){purchased=new Set(result.purchased);publishedIds=new Set((result.gifts||[]).map(g=>g.id));purchaseOnline=true;}
+    else {purchaseOnline=false;}
+    renderManage();notify(items,{published:false});
+  }catch{if(generation===epoch&&read===purchaseRead){purchaseOnline=false;notify(items,{published:false});}}
+}
+export async function restoreAvailability(id){
+  if(!context||!auth.currentUser||!weddingCapabilities(context.role).canEdit||resetting.has(id))return;
+  if(!confirm('¿Volver a poner este regalo disponible para los invitados?'))return;
+  const selected=context,user=auth.currentUser,generation=epoch;
+  resetting.add(id);renderManage();notify(items);
+  try{
+    const list=await wishlistPublicId(selected.id),token=await user.getIdToken();
+    if(generation!==epoch)return;
+    const response=await fetch(new URL('/api/purchase/reset',API),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({weddingId:selected.id,list,id}),signal:AbortSignal.timeout(12000)});
+    const result=await response.json().catch(()=>({}));
+    if(generation!==epoch)return;
+    if(!response.ok||!result.ok)throw Error(response.status===404?'El servicio aún no permite restaurar disponibilidad o el regalo no está publicado.':result.error||'No se pudo restaurar la disponibilidad.');
+    purchaseRead++;purchased.delete(id);notify(items,{published:false});ui('Regalo disponible nuevamente.');
+  }catch(error){if(generation===epoch)ui(error.message||'No se pudo restaurar la disponibilidad.');}
+  finally{if(generation===epoch){resetting.delete(id);renderManage();notify(items);}}
+}
+function notify(gifts,options={}){
+  if(!context)return;
+  onUpdated(gifts,{...options,event:context.name,activeMode,purchased:[...purchased],listId:canonicalList,publishedIds:[...publishedIds],purchaseOnline,restoring:[...resetting]});
+}
 function validUrl(value) {
   try { const u=new URL(String(value||''));return ['http:','https:'].includes(u.protocol)?u.href:''; }
   catch{return '';}
@@ -100,7 +137,7 @@ async function save(next) {
   $('editorAdd').disabled=true;
   const previous=items;
   try {
-    await writePlannerStorageKey(context,STORAGE_KEY,next);
+    await planner.writePlannerStorageKey(context,STORAGE_KEY,next);
     items=next;
     ui('Guardado en Mi Gran Día. Actualizando el enlace público…');
     let published=false;
@@ -112,7 +149,7 @@ async function save(next) {
       ui('Guardado en Mi Gran Día. '+error.message);
     }
     renderManage();
-    onUpdated(items,{published});
+    notify(items,{published});void refreshPurchases();
     $('editorForm').reset();
     if ($('editorDialog').open) $('editorDialog').close();
     $('editorItemId').value='';
@@ -133,6 +170,10 @@ function renderManage() {
     edit.onclick=()=>openForm(item);
     const remove=document.createElement('button');remove.type='button';remove.textContent='Eliminar';
     remove.onclick=()=>{if(confirm('¿Eliminar este regalo de la lista?'))void save(items.filter(g=>g.id!==item.id));};
+    if(purchased.has(item.id)){
+      label.append(document.createTextNode(' · Marcado como comprado'));
+      const restore=document.createElement('button');restore.type='button';restore.textContent='Volver a disponible';restore.disabled=resetting.has(item.id);restore.onclick=()=>void restoreAvailability(item.id);actions.append(restore);
+    }
     actions.append(edit,remove);row.append(label,actions);container.append(row);
   });
 }
@@ -146,15 +187,25 @@ function openForm(item=null) {
   $('editorDialog').showModal();
 }
 async function activate(user) {
-  const token=++epoch;unsubscribe();unsubscribe=()=>{};context=null;items=[];syncMode();
-  if(!user){text('authFeedback','');return;}
+  const token=++epoch;unsubscribe();unsubscribe=()=>{};clearInterval(purchaseTimer);purchaseTimer=null;purchased.clear();publishedIds.clear();canonicalList='';purchaseOnline=false;resetting.clear();purchaseRead++;context=null;items=[];syncMode();
+  onUpdated(null,{reset:true,activeMode});
+  if(!user)return;
+  if(!activeMode && !currentPublicId && !legacyListId)return;
   ui('Comprobando permisos de tu boda…');
   try{
-    const contexts=await listWeddingContexts(user);
+    const [weddings,storage]=await Promise.all([
+      import('../../services/wedding-context.js'),
+      import('../../services/planner-cloud.js')
+    ]);
+    if(token!==epoch)return;
+    planner=storage;
+    const {readPlannerStorageKey,subscribePlannerStorageKey}=storage;
+    const contexts=activeMode ? [await weddings.loadActiveWeddingContext(user)].filter(Boolean) : await weddings.listWeddingContexts(user);
     if(token!==epoch)return;
     const matches=[];
     for(const item of contexts){
       if(!weddingCapabilities(item.role).canEdit)continue;
+      if(activeMode){matches.push({context:item});continue;}
       if(!legacyListId){
         if(await wishlistPublicId(item.id)===currentPublicId)matches.push({ context:item });
       }else{
@@ -174,34 +225,38 @@ async function activate(user) {
         : 'No se pudo vincular este enlace con una boda donde tengas permiso de edición.');
       syncMode();return;
     }
-    context=matches[0].context;
-    items=matches[0].gifts||normalized(await readPlannerStorageKey(context,STORAGE_KEY));
+    const selected=matches[0].context;
+    const loaded=matches[0].gifts||normalized(await readPlannerStorageKey(selected,STORAGE_KEY));
     if(token!==epoch)return;
-    syncMode();renderManage();onUpdated(items,{published:false});
+    context=selected;items=loaded;
+    void refreshPurchases();purchaseTimer=setInterval(()=>{if(!document.hidden)void refreshPurchases();},30000);
+    syncMode();renderManage();notify(items,{published:false});
     text('purchaseNotice','');
     ui('Puedes agregar, editar o quitar regalos. Se guardarán en Mi Gran Día.');
     unsubscribe=subscribePlannerStorageKey(context,STORAGE_KEY,value=>{
       if(token!==epoch||busy)return;
-      items=normalized(value);renderManage();onUpdated(items,{published:false});
+      items=normalized(value);renderManage();notify(items,{published:false});
     },()=>ui('No se pudo sincronizar Mi Gran Día.'));
   }catch(error){if(token===epoch)ui('No se pudo comprobar el acceso: '+(error?.message||'Inténtalo otra vez.'));}
 }
-export function initWishlistPublicEditor(liveId,updated,options={}) {
+export function refreshWishlistPurchaseStatus(){return refreshPurchases();}
+export function setWishlistPublicContext(liveId,options={}) {
+  activeMode=Boolean(options.activeMode);
   currentPublicId=liveId;
   legacyListId=String(options.legacyListId||'');
   legacySnapshot=Array.isArray(options.legacyGifts)?options.legacyGifts:[];
+  void activate(auth.currentUser);
+}
+export function initWishlistPublicEditor(updated) {
   onUpdated=updated;
   const dialog=$('authDialog');
   syncMode();
   // Captura el clic antes que cualquier controlador anterior o externo.
   // Un usuario autenticado debe poder elegir entre ir a la app o cerrar sesión.
-  $('authAction').onclick=null;
-  $('authAction').addEventListener('click',event=>{
-    event.preventDefault();
-    event.stopImmediatePropagation();
+  $('authAction').onclick=()=>{
     syncMode();
     if(!dialog.open) dialog.showModal();
-  },{capture:true});
+  };
   $('authGoApp').onclick=()=>window.location.assign('https://migrandiapp.com/');
   $('authClose').onclick=()=>dialog.close();
   $('editorDialogClose').onclick=()=>$('editorDialog').close();
@@ -209,38 +264,37 @@ export function initWishlistPublicEditor(liveId,updated,options={}) {
   $('editorResync').onclick=async()=>{
     if(!context||busy)return;
     ui('Sincronizando lista pública…');
-    try{await publish(items);ui('Enlace público actualizado.');onUpdated(items,{published:true});}
-    catch(error){ui('Guardado en Mi Gran Día. '+(error.message||'No se pudo sincronizar.'));onUpdated(items,{published:false});}
+    try{await publish(items);ui('Enlace público actualizado.');notify(items,{published:true});void refreshPurchases();}
+    catch(error){ui('Guardado en Mi Gran Día. '+(error.message||'No se pudo sincronizar.'));notify(items,{published:false});}
   };
   $('authGoogle').onclick=async()=>{
-    await authPersistenceReady;
-    text('authFeedback','Ingresando con Google…');
+    const button=$('authGoogle');
+    button.disabled=true;
+    text('authFeedback','Elige la cuenta de Google que deseas usar…');
     try {
-      await signInWithPopup(auth,new GoogleAuthProvider());
-      dialog.close();
-      text('authFeedback','');
+      const provider=new GoogleAuthProvider();
+      provider.setCustomParameters({prompt:'select_account'});
+      const result=await signInWithPopup(auth,provider);
+      syncMode();
+      if(result?.user)text('authFeedback','Sesión iniciada correctamente.');
     } catch(error) {
-      if (['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(error?.code)) {
-        text('authFeedback','El navegador bloqueó la ventana. Redirigiendo al ingreso de Google…');
-        try { await signInWithRedirect(auth,new GoogleAuthProvider()); }
-        catch (redirectError) {
-          text('authFeedback','No fue posible iniciar sesión con Google en este navegador. Usa correo y contraseña.');
-        }
+      if(error?.code==='auth/popup-blocked'){
+        text('authFeedback','Google no pudo abrir la ventana (auth/popup-blocked). Permite ventanas emergentes para este sitio y vuelve a pulsar el botón.');
         return;
       }
       if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
         text('authFeedback','Ingreso cancelado. Puedes volver a intentarlo.');
         return;
       }
-      text('authFeedback','No se pudo ingresar con Google ('+(error?.code||'error')+'). Comprueba tu cuenta o usa correo y contraseña.');
-    }
+      text('authFeedback','No se pudo ingresar con Google ('+(error?.code||error?.message||'error')+').');
+    } finally {button.disabled=false;}
   };
   $('authEmailForm').onsubmit=async(e)=>{
     e.preventDefault();
-    await authPersistenceReady;
     text('authFeedback','Ingresando…');
     const form=e.currentTarget;
     try{
+      await authPersistenceReady;
       await signInWithEmailAndPassword(auth,form.elements.namedItem('email').value,form.elements.namedItem('password').value);
       dialog.close();text('authFeedback','');form.reset();
     }catch(error){text('authFeedback','No se pudo iniciar sesión. Comprueba el correo y la contraseña.');}
