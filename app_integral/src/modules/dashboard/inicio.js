@@ -1159,7 +1159,7 @@ const MODULES = Object.freeze({
     destroy: 'destroyIdeas'
   },
   wishlist: {
-    load: () => import('../wishlist/index.js?v=13'),
+    load: () => import('../wishlist/index.js?v=14'),
     mount: 'mountWishlist',
     destroy: 'destroyWishlist'
   }
