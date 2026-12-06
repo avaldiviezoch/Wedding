@@ -18,7 +18,30 @@ async function publishWishlistPublic(context, gifts) {
   if (!response.ok || !result.ok) throw new Error(result.error || 'No se pudo publicar la lista compartida.');
 }
 
-const wishlistState = { items: [], context: null, saving: false };
+const wishlistState = { items: [], context: null, saving: false, purchased: new Set() };
+let purchaseCleanup = () => {};
+let purchaseEpoch = 0;
+async function refreshPurchaseStates(root) {
+  const context = wishlistState.context;
+  if (!context?.id) return;
+  const token = lifecycleToken;
+  const epoch = ++purchaseEpoch;
+  const status = root.querySelector('[data-wishlist-purchase-status]');
+  try {
+    const endpoint = new URL('/api/list', PUBLIC_API);
+    endpoint.searchParams.set('list', await wishlistPublicId(context.id));
+    const response = await fetch(endpoint, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+    const result = await response.json();
+    if (!response.ok || !result.ok || !Array.isArray(result.purchased)) throw new Error('Estado de compras no disponible');
+    if (token !== lifecycleToken || epoch !== purchaseEpoch) return;
+    wishlistState.purchased = new Set(result.purchased.map(String));
+    if (status) status.textContent = '';
+    renderCards(root);
+  } catch {
+    if (token !== lifecycleToken || epoch !== purchaseEpoch) return;
+    if (status) status.textContent = 'No se pudo verificar el estado de compras.';
+  }
+}
 let unsubscribeWishlist = () => {};
 let lifecycleToken = 0;
 function normalizeGifts(value) {
@@ -86,6 +109,8 @@ function renderCards(root) {
   }
   items.forEach((item) => {
     const card = element('article', 'wishlist-card');
+    const purchased = wishlistState.purchased.has(String(item.id));
+    if (purchased) card.classList.add('is-purchased');
     const media = element('div', 'wishlist-card-media');
     if (item.image) {
       const img = document.createElement('img');
@@ -98,6 +123,11 @@ function renderCards(root) {
     } else media.append(createGiftPlaceholder());
     const body = element('div', 'wishlist-card-body');
     body.append(element('span', 'wishlist-shop', item.shop || 'Tienda por definir'), element('h3', '', item.name));
+    if (purchased) {
+      const badge = element('span', 'wishlist-purchased-badge', '✓ Comprado');
+      badge.style.cssText = 'display:inline-flex;align-self:flex-start;width:fit-content;max-width:100%;padding:3px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12px;font-weight:700;line-height:1.4';
+      body.append(badge);
+    }
     if (item.description) body.append(element('p', 'wishlist-description', item.description));
     if (item.price) body.append(element('strong', 'wishlist-price', item.price));
     const actions = element('div', 'wishlist-card-actions');
@@ -140,7 +170,10 @@ async function persistWishlist(root, previous) {
       setSaveStatus(root, 'Guardado en Mi Gran Día. Actualizando enlace público…');
       try {
         await publishWishlistPublic(context, wishlistState.items);
-        if (token === lifecycleToken) setSaveStatus(root, 'Guardado y sincronizado');
+        if (token === lifecycleToken) {
+          setSaveStatus(root, 'Guardado y sincronizado');
+          void refreshPurchaseStates(root);
+        }
       } catch {
         if (token === lifecycleToken) setSaveStatus(root, 'Guardado en Mi Gran Día; la lista pública aún no se pudo actualizar.');
       }
@@ -162,7 +195,10 @@ async function persistWishlist(root, previous) {
 export async function mountWishlist(context) {
   const root = document.querySelector(rootSelector);
   if (!root || !context?.id) return false;
-  if (wishlistState.context?.id === context.id && root.dataset.wishlistLoaded === 'true') return true;
+  if (wishlistState.context?.id === context.id && root.dataset.wishlistLoaded === 'true') {
+    void refreshPurchaseStates(root);
+    return true;
+  }
   destroyWishlist();
   const token = ++lifecycleToken;
   currentEventId = String(context.id);
@@ -185,7 +221,7 @@ export async function mountWishlist(context) {
           <div class="wishlist-collection-head">
             <div><h2 id="wishlist-collection-title">Nuestra lista de regalos</h2><p>Los detalles que nos gustaría recibir.</p></div>
             <div class="wishlist-collection-tools">
-              <span data-wishlist-count>0 regalos</span>
+              <span data-wishlist-count>0 regalos</span><span data-wishlist-purchase-status role="status"></span>
               <details class="wishlist-size-control" data-wishlist-size-control>
                 <summary aria-label="Cambiar tamaño de las tarjetas" title="Tamaño de tarjetas">
                   <span class="wishlist-size-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -454,14 +490,29 @@ export async function mountWishlist(context) {
     if (token !== lifecycleToken || wishlistState.saving) return;
     wishlistState.items = normalizeGifts(value);
     renderCards(root);
+    void refreshPurchaseStates(root);
   }, () => {
     if (token === lifecycleToken) setSaveStatus(root, 'No se pudieron sincronizar los regalos.');
   });
   renderCards(root);
+  const refresh = () => { if (!document.hidden) void refreshPurchaseStates(root); };
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  const interval = window.setInterval(refresh, 30000);
+  purchaseCleanup = () => {
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+    window.clearInterval(interval);
+  };
+  void refreshPurchaseStates(root);
   return true;
 }
 export function destroyWishlist() {
   lifecycleToken++;
+  purchaseEpoch++;
+  purchaseCleanup();
+  purchaseCleanup = () => {};
+  wishlistState.purchased = new Set();
   unsubscribeWishlist();
   unsubscribeWishlist = () => {};
   const root = document.querySelector(rootSelector);
