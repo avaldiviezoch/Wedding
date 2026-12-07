@@ -2,7 +2,7 @@ import { auth, authPersistenceReady } from '../../services/firebase-client.js';
 import { listWeddingContexts } from '../../services/wedding-context.js';
 import { readPlannerStorageKey, subscribePlannerStorageKey, writePlannerStorageKey } from '../../services/planner-cloud.js';
 import { weddingCapabilities } from '../../core/app/permissions.js';
-import { wishlistPublicId } from './share-link.js?v=2';
+import { wishlistPublicId, publicGiftPayload } from './share-link.js?v=4';
 import {
   GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult,
   signInWithEmailAndPassword, signOut
@@ -26,7 +26,7 @@ function normalized(raw) {
   return (Array.isArray(raw)?raw:[]).filter(x=>x?.name&&validUrl(x.url)).map(x=>({
     id:String(x.id||crypto.randomUUID()),
     name:String(x.name).slice(0,110),image:validUrl(x.image),shop:String(x.shop||'').slice(0,65),
-    price:String(x.price||'').slice(0,40),description:String(x.description||'').slice(0,350),url:validUrl(x.url)
+    price:String(x.price||'').slice(0,40),preference:String(x.preference||'').slice(0,100),description:String(x.description||'').slice(0,350),url:validUrl(x.url)
   }));
 }
 function ui(message='') {
@@ -85,7 +85,7 @@ async function publish(gifts) {
     res=await fetch(new URL('/api/list',API),{
       method:'PUT',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-      body:JSON.stringify({weddingId:context.id,list,event:context.name,gifts,legacyList:legacyListId}),
+      body:JSON.stringify({weddingId:context.id,list,event:context.name,gifts:publicGiftPayload(gifts),legacyList:legacyListId}),
       signal:AbortSignal.timeout(12000)
     });
   }catch(error){
@@ -278,7 +278,7 @@ export function initWishlistPublicEditor(liveId,updated,options={}) {
     const name=String(fd.get('name')||'').trim();
     if(!url||!name){text('editorFormFeedback','Nombre y enlace son obligatorios.');return;}
     const id=String($('editorItemId').value||crypto.randomUUID());
-    const gift={id,name:name.slice(0,110),url,image:validUrl(fd.get('image')),shop:String(fd.get('shop')||'').slice(0,65),price:String(fd.get('price')||'').slice(0,40),description:String(fd.get('description')||'').slice(0,350)};
+    const gift={id,preference:items.find(g=>g.id===id)?.preference||'',name:name.slice(0,110),url,image:validUrl(fd.get('image')),shop:String(fd.get('shop')||'').slice(0,65),price:String(fd.get('price')||'').slice(0,40),description:String(fd.get('description')||'').slice(0,350)};
     const next=items.some(g=>g.id===id)?items.map(g=>g.id===id?gift:g):[gift,...items];
     void save(next);
   };
