@@ -13,8 +13,17 @@ async function legacyHash(snapshot) {
   return [...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('');
 }
 let state={live:false,listId:'',event:'',gifts:[],purchased:new Set(),online:false,privatePreview:false};
+let purchaseInFlight=false;
+let refreshEpoch=0;
+const confirmedPurchases=new Map();
+function applyPurchaseStatus(values, mode) {
+  const scope=mode+':'+state.listId;
+  const pending=confirmedPurchases.get(scope)||new Set();
+  state.purchased=new Set([...values.map(String),...pending]);
+}
 function showFirebaseGifts(gifts, options={}) {
   if (!Array.isArray(gifts)) return;
+  if(purchaseInFlight)return;
   state.gifts=gifts;
   state.live=true;
   state.privatePreview=true;
@@ -69,36 +78,48 @@ function render() {
   });
 }
 async function refreshList() {
+  if(purchaseInFlight)return;
+  const epoch=++refreshEpoch;
   const endpoint=new URL('/api/list',LIVE_API);endpoint.searchParams.set('list',state.listId);
   const response=await fetch(endpoint,{cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(10000)});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.ok||!Array.isArray(result.gifts))throw new Error(result.error||'La lista no está publicada.');
+  if(epoch!==refreshEpoch||purchaseInFlight)return;
   state.event=String(result.event||'Nuestra celebración');
-  state.gifts=result.gifts;state.purchased=new Set((result.purchased||[]).map(String));state.online=true;state.privatePreview=false;
+  state.gifts=result.gifts;applyPurchaseStatus(result.purchased||[],'live');state.online=true;state.privatePreview=false;
   render();$('purchaseNotice').textContent='';
 }
 async function refreshLegacy() {
+  if(purchaseInFlight)return;
+  const epoch=++refreshEpoch;
   const endpoint=new URL('/api/status',LEGACY_API);endpoint.searchParams.set('list',state.listId);
   const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(10000)});
   const result=await response.json();
   if(!response.ok||!result.ok)throw new Error('Sin conexión con compras');
-  state.purchased=new Set((result.purchased||[]).map(String));state.online=true;render();
+  if(epoch!==refreshEpoch||purchaseInFlight)return;
+  applyPurchaseStatus(result.purchased||[],'legacy');state.online=true;render();
   if($('purchaseNotice').textContent.includes('registro de compras'))$('purchaseNotice').textContent='';
 }
 async function purchase(giftId) {
-  if(!state.online||state.purchased.has(giftId))return;
-  if(!confirm('¿Confirmas que ya compraste este regalo? Los demás invitados lo verán como comprado.'))return;
+  if(purchaseInFlight||!state.online||state.purchased.has(giftId))return;
+  purchaseInFlight=true;
+  ++refreshEpoch;
+  if(!confirm('¿Confirmas que ya compraste este regalo? Los demás invitados lo verán como comprado.')){purchaseInFlight=false;return;}
   state.online=false;render();
+  $('purchaseNotice').textContent='Registrando compra…';
   const endpoint=new URL('/api/purchase',state.live?LIVE_API:LEGACY_API);
   const body=state.live?{list:state.listId,id:giftId}:{list:state.listId,index:Number(giftId)};
   try {
-    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok)throw new Error(result.error||'Error al registrar');
+    const scope=(state.live?'live':'legacy')+':'+state.listId;
+    if(!confirmedPurchases.has(scope))confirmedPurchases.set(scope,new Set());
+    confirmedPurchases.get(scope).add(giftId);
     state.purchased.add(giftId);
     $('purchaseNotice').textContent='¡Gracias! El regalo quedó marcado como comprado.';
   }catch{ $('purchaseNotice').textContent='No se pudo registrar la compra. Inténtalo de nuevo.'; }
-  finally{state.online=true;render();}
+  finally{purchaseInFlight=false;state.online=true;render();}
 }
 async function main() {
   const fragment=location.hash.slice(1);
@@ -183,10 +204,10 @@ async function main() {
     })();
   }
   window.addEventListener('focus',()=>{
-    void (state.live?refreshList():refreshLegacy()).catch(()=>{state.online=false;render();});
+    if(!purchaseInFlight)void (state.live?refreshList():refreshLegacy()).catch(()=>{if(!purchaseInFlight){state.online=false;render();}});
   });
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden)void(state.live?refreshList():refreshLegacy()).catch(()=>{state.online=false;render();});
+    if(!document.hidden&&!purchaseInFlight)void(state.live?refreshList():refreshLegacy()).catch(()=>{if(!purchaseInFlight){state.online=false;render();}});
   });
 }
 void main().catch(error=>{ $('error').hidden=false;$('error').textContent=error.message||'No se pudo abrir la lista.'; });
