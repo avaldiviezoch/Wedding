@@ -85,3 +85,17 @@ export function wishlistFriendlySlug(eventName, listId) {
     .toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,64).replace(/-$/,'')||'mi-boda';
   return name+'-'+id.slice(0,12);
 }
+
+ // Public Worker accepts description; reserve its first line for the preference.
+export function publicGiftPayload(gifts) {
+  return gifts.map(gift => {
+    const preference = String(gift.preference || '').trim().replace(/\s+/g,' ').slice(0,100);
+    const description = String(gift.description || '');
+    return {...gift, description: (preference ? '[MGD-PREFERENCE] '+preference+'\n'+description : description).slice(0,350)};
+  });
+}
+export function giftPresentation(gift) {
+  const raw = String(gift.description || '');
+  const match = /^\[MGD-PREFERENCE\] ([^\r\n]*)(?:\r?\n|$)/.exec(raw);
+  return {preference:String(gift.preference || match?.[1] || '').trim().slice(0,100),description:match ? raw.slice(match[0].length) : raw};
+}
