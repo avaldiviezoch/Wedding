@@ -24,15 +24,24 @@ function showFirebaseGifts(gifts, options={}) {
     ? 'Regalos guardados. Verificando la actualización pública…'
     : 'Regalos guardados en Mi Gran Día. Vista de administración; la sincronización pública está pendiente.';
 }
+// Randomize presentation only. Keep original indexes for legacy purchase APIs.
+const displayRanks = new Map();
+function displayGifts() {
+  return state.gifts.map((gift,index) => {
+    const id = state.live ? String(gift.id) : String(index);
+    const key = (state.live ? 'live:' : 'legacy:') + id;
+    if (!displayRanks.has(key)) displayRanks.set(key, Math.random());
+    return {gift,index,id,rank:displayRanks.get(key)};
+  }).sort((a,b)=>a.rank-b.rank || a.index-b.index);
+}
 function render() {
   const host=$('cards');host.replaceChildren();
   $('eventName').textContent=state.event||'Nuestra celebración';
   $('count').textContent=state.gifts.length+(state.gifts.length===1?' regalo':' regalos');
   document.title='Regalos de '+(state.event||'Nuestra celebración')+' · Mi Gran Día';
   if(!state.gifts.length){host.append(node('p','empty','Todavía no hay regalos publicados.'));return;}
-  state.gifts.forEach((gift,index)=>{
+  displayGifts().forEach(({gift,id})=>{
     const card=node('article','gift-card');
-    const id=state.live?gift.id:String(index);
     const isBought=state.purchased.has(id);
     if(isBought)card.classList.add('is-purchased');
     const media=node('div','media');
@@ -59,7 +68,7 @@ async function refreshList() {
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.ok||!Array.isArray(result.gifts))throw new Error(result.error||'La lista no está publicada.');
   state.event=String(result.event||'Nuestra celebración');
-  state.gifts=result.gifts;state.purchased=new Set(result.purchased||[]);state.online=true;state.privatePreview=false;
+  state.gifts=result.gifts;state.purchased=new Set((result.purchased||[]).map(String));state.online=true;state.privatePreview=false;
   render();$('purchaseNotice').textContent='';
 }
 async function refreshLegacy() {
