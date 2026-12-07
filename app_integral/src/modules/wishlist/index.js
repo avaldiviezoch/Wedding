@@ -1,6 +1,6 @@
 import { readPlannerStorageKey, subscribePlannerStorageKey, writePlannerStorageKey } from '../../services/planner-cloud.js';
 import { weddingCapabilities } from '../../core/app/permissions.js';
-import { wishlistPublicId, wishlistFriendlySlug } from './share-link.js?v=3';
+import { wishlistPublicId, wishlistFriendlySlug, publicGiftPayload } from './share-link.js?v=4';
 import { auth } from '../../services/firebase-client.js';
 const STORAGE_KEY = 'planificador_bodas_wishlist_v1';
 const PUBLIC_API = 'https://migrandia-wishlist-live-dev.avaldiviezoch.workers.dev';
@@ -12,7 +12,7 @@ async function publishWishlistPublic(context, gifts) {
   const response = await fetch(new URL('/api/list', PUBLIC_API), {
     method:'PUT',
     headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + idToken },
-    body:JSON.stringify({ weddingId:context.id, list, event:context.name, gifts })
+    body:JSON.stringify({ weddingId:context.id, list, event:context.name, gifts:publicGiftPayload(gifts) })
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.ok) throw new Error(result.error || 'No se pudo publicar la lista compartida.');
@@ -52,6 +52,7 @@ function normalizeGifts(value) {
     image: safeUrl(gift?.image),
     shop: String(gift?.shop || '').slice(0, 65),
     price: String(gift?.price || '').slice(0, 40),
+    preference: String(gift?.preference || '').trim().slice(0,100),
     description: String(gift?.description || '').slice(0, 350),
     url: safeUrl(gift?.url)
   })).filter((gift) => gift.name && gift.url);
@@ -122,6 +123,11 @@ function renderCards(root) {
       media.append(img);
     } else media.append(createGiftPlaceholder());
     const body = element('div', 'wishlist-card-body');
+    if (item.preference) {
+      const note = element('strong','wishlist-preference',item.preference);
+      note.style.cssText='display:block;background:#f4eee3;color:#594a32;padding:8px 10px;border-radius:8px;font-size:14px;overflow-wrap:anywhere';
+      body.append(note);
+    }
     body.append(element('span', 'wishlist-shop', item.shop || 'Tienda por definir'), element('h3', '', item.name));
     if (purchased) {
       const badge = element('span', 'wishlist-purchased-badge', '✓ Comprado');
@@ -146,7 +152,20 @@ function renderCards(root) {
       try { await persistWishlist(root, previous); } catch {}
     });
     actions.append(link);
-    if (canEditWishlist()) actions.append(remove);
+    if (canEditWishlist()) {
+      const edit = element('button','wishlist-remove','Indicación');
+      edit.type = 'button';
+      edit.disabled = wishlistState.saving;
+      edit.onclick = async () => {
+        if (wishlistState.saving || !canEditWishlist()) return;
+        const value = window.prompt('Indicación opcional para invitados (ej. Preferimos color negro). Deja vacío para quitarla.', item.preference || '');
+        if (value === null) return;
+        const previous = wishlistState.items;
+        wishlistState.items = previous.map(g => g.id === item.id ? {...g, preference:value.trim().replace(/\s+/g,' ').slice(0,100)} : g);
+        try { await persistWishlist(root, previous); } catch {}
+      };
+      actions.append(edit,remove);
+    }
     body.append(actions);
     card.append(media, body);
     container.append(card);
@@ -249,6 +268,7 @@ export async function mountWishlist(context) {
               <div class="wishlist-metadata-status" data-wishlist-status role="status"></div>
               <div class="wishlist-metadata-preview" data-wishlist-preview hidden></div>
               <div class="wishlist-missing-fields" data-wishlist-missing></div>
+              <label>Indicación para invitados (opcional)<input name="preference" maxlength="100" placeholder="Ej. Preferimos color negro"></label>
               <button type="submit" class="wishlist-submit">Agregar a mi lista <span>＋</span></button>
             </div>
             <p class="wishlist-form-error" data-wishlist-error role="alert" hidden></p>
@@ -450,7 +470,7 @@ export async function mountWishlist(context) {
       return;
     }
     const data = new FormData(form);
-    const item = { ...extracted };
+    const item = { ...extracted, preference:String(data.get('preference') || '').trim().replace(/\s+/g,' ').slice(0,100) };
     editableFields.forEach(({ key, max }) => {
       if (!item[key]) item[key] = String(data.get(key) || '').trim().slice(0, max);
     });
