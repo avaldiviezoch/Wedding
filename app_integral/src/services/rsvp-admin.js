@@ -166,8 +166,15 @@ async function restoreRsvpManagement(context, token, responseId, previous) {
 }
 
 // Gestionar el vínculo con los datos canónicos de Invitados, no con la vista de diagnóstico.
-function withoutRsvpLink(guest, responseId, attendance = '') {
-  if (String(guest?.rsvpResponseId || '') !== String(responseId)) return { ...guest };
+function isReleasedRsvpGuest(guest, responseId, linkedIds, protectedIds = new Set()) {
+  const id = String(guest?.id ?? '');
+  const current = String(guest?.rsvpResponseId || '').trim();
+  return !protectedIds.has(id) && (current === String(responseId) || (!current && linkedIds.has(id)));
+}
+
+function withoutRsvpLink(guest, responseId, attendance = '', administrativeLink = false) {
+  const current = String(guest?.rsvpResponseId || '').trim();
+  if (current !== String(responseId) && !(administrativeLink && !current)) return { ...guest };
   const updated = { ...guest };
   const expectedStatus = attendance === 'confirmed' ? 'confirmed'
     : attendance === 'declined' ? 'declined'
@@ -209,12 +216,20 @@ async function deleteRsvpResponseExceptional(context, token, responseId) {
   const attendance = cleanText(responseSnap.data()?.attendance, 30);
   const linkedIds = new Set(Array.isArray(managementSnap.data()?.linkedGuestIds)
     ? managementSnap.data().linkedGuestIds.map(String) : []);
-  const affected = changed.guests.filter((guest) => String(guest.rsvpResponseId || '') === safeResponseId);
-  // Un vínculo administrativo sin metadata canónica no autoriza cambiar un estado manual.
-  changed.guests = changed.guests.map((guest) =>
-    String(guest.rsvpResponseId || '') === safeResponseId
-      ? withoutRsvpLink(guest, safeResponseId, attendance) : guest
-  );
+  // Los IDs administrativos y canónicos identifican la misma relación.
+  // Nunca liberar a quien tenga una referencia diferente o pertenezca a otro RSVP vigente.
+  const managementList = await getDocs(collection(db, 'weddings', context.id, 'rsvpManagement'));
+  const otherLinks = managementList.docs.map(item => item.data() || {}).filter(item =>
+    item.token === safeToken && String(item.responseId || '') !== safeResponseId &&
+    Array.isArray(item.linkedGuestIds) && item.linkedGuestIds.some(id => linkedIds.has(String(id))));
+  const activeOtherLinks = await Promise.all(otherLinks.map(async item => ({
+    item, exists: (await getDoc(doc(db, 'publicRsvp', safeToken, 'responses', String(item.responseId)))).exists()
+  })));
+  const protectedIds = new Set(activeOtherLinks.filter(item => item.exists).flatMap(({item}) => item.linkedGuestIds.map(String)));
+  const affected = changed.guests.filter(guest => isReleasedRsvpGuest(guest, safeResponseId, linkedIds, protectedIds));
+  const affectedIds = new Set(affected.map(guest => String(guest.id)));
+  changed.guests = changed.guests.map(guest => affectedIds.has(String(guest.id))
+    ? withoutRsvpLink(guest, safeResponseId, attendance, linkedIds.has(String(guest.id))) : guest);
   let guestSaved = false;
   try {
     if (affected.length) {
@@ -242,7 +257,7 @@ function withoutOrphanRsvpLink(guest) {
   const next = { ...guest };
   const hasRsvpEvidence = Boolean(guest.rsvpLinkedAt)
     || String(guest.notes || '').split('\n').some((line) => line.trim().startsWith('[RSVP]'));
-  if (hasRsvpEvidence && guestStatus(next) === 'confirmed') next.status = 'pending';
+  if (hasRsvpEvidence && ['confirmed', 'declined', 'tentative'].includes(guestStatus(next))) next.status = 'pending';
   for (const key of ['rsvpResponseId', 'rsvpResponseName', 'rsvpGroup', 'rsvpFamilyLabel', 'rsvpTags', 'rsvpLinkedAt']) delete next[key];
   next.notes = String(next.notes || '').split('\n').filter((line) => !line.trim().startsWith('[RSVP]')).join('\n').trim();
   return next;
