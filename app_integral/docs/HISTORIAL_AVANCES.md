@@ -1018,3 +1018,8 @@ Construir las acciones funcionales de los botones de la carátula y luego recons
 - Los botones del catálogo de Distribución usan la nueva iconografía en desktop y móvil, incluidas las áreas dibujables.
 - Los SVG se muestran como máscaras monocromáticas para mantener la paleta visual del sistema.
 - No se modificó el dibujo de objetos dentro del plano, geometría, persistencia ni Firebase.
+
+## 2026-12-06 — Liberación de invitados al eliminar RSVP
+- La eliminación explícita utiliza IDs canónicos y administrativos de la respuesta; conserva referencias a otros RSVP y asignaciones de mesas/sillas.
+- El selector ignora registros administrativos de respuestas inexistentes. Sin limpieza automática ni cambios de esquema, reglas, Storage o datos reales durante desarrollo.
+- La recuperación de referencias huérfanas permanece como operación administrativa explícita. Pruebas de regresión con datos ficticios; validación integral y publicación pendientes.

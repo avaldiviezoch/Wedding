@@ -5,7 +5,7 @@ import {
   restoreRsvpManagement,
   deleteRsvpResponseExceptional,
   verifyRsvpGuestAvailability
-} from '../../services/rsvp-admin.js?v=20261123-auto-guest-return';
+} from '../../services/rsvp-admin.js?v=20261206-release-linked-guests';
 import { saveInvitadosSnapshot } from './invitados-data.js?v=3';
 import { searchMusicCatalog } from '../../services/music-catalog.js';
 
@@ -347,7 +347,7 @@ function createRsvpController(api) {
     const linkedToOtherResponse = new Map();
     for (const item of state.management || []) {
       const responseId = String(item.responseId || '');
-      if (responseId === currentResponseId) continue;
+      if (responseId === currentResponseId || !existingResponses.has(responseId)) continue;
       for (const id of Array.isArray(item.linkedGuestIds) ? item.linkedGuestIds : []) {
         linkedToOtherResponse.set(String(id), responseId);
       }
