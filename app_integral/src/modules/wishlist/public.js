@@ -1,4 +1,4 @@
-import { decodeWishlistShare, parseWishlistLiveShare } from './share-link.js?v=3';
+import { decodeWishlistShare, parseWishlistLiveShare, giftPresentation } from './share-link.js?v=4';
 
 const LIVE_API='https://migrandia-wishlist-live-dev.avaldiviezoch.workers.dev';
 const LEGACY_API='https://migrandia-wishlist-gifts-dev.avaldiviezoch.workers.dev';
@@ -51,8 +51,14 @@ function render() {
       media.append(image);
     }else media.append(node('span','placeholder','♡'));
     const body=node('div','body');
+    const presentation=giftPresentation(gift);
+    if(presentation.preference){
+      const note=node('strong','gift-preference',presentation.preference);
+      note.style.cssText='display:block;background:#f4eee3;color:#594a32;padding:8px 10px;border-radius:8px;font-size:14px;overflow-wrap:anywhere';
+      body.append(note);
+    }
     body.append(node('span','shop',gift.shop||'Tienda'),node('h3','',gift.name));
-    if(gift.description)body.append(node('div','description',gift.description));
+    if(presentation.description)body.append(node('div','description',presentation.description));
     if(gift.price)body.append(node('strong','price',gift.price));
     const actions=node('div','gift-actions');
     const link=node('a','link','Ir al regalo ↗');link.href=gift.url;link.target='_blank';link.rel='noopener noreferrer';
@@ -115,7 +121,7 @@ async function main() {
       $('purchaseNotice').textContent='No se pudo cargar la lista actual. Verifica que el servicio de Wishlist esté activo.';
     });
     try {
-      const editor=await import('./public-editor.js?v=9');
+      const editor=await import('./public-editor.js?v=10');
       editor.initWishlistPublicEditor(id,(gifts,options)=>{
         showFirebaseGifts(gifts,options);
         if(options?.published){
@@ -143,7 +149,7 @@ async function main() {
     // Load the Firebase editor immediately without waiting on either Worker.
     if(legacyGifts.length){
       try {
-        const editor=await import('./public-editor.js?v=9');
+        const editor=await import('./public-editor.js?v=10');
         editor.initWishlistPublicEditor('',(gifts,options)=>{
           showFirebaseGifts(gifts,options);
           if(options?.published){
