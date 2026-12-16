@@ -138,3 +138,5 @@ HITO 2026-09-24 — RECONSTRUCCIÓN LIMPIA DEL SHELL MÓVIL:
 - Se revirtieron íntegramente los cambios realizados por este trabajo en planner-cloud.js, invitados-data.js y los imports/lectura de Distribución. La capa de datos queda con su comportamiento previo.
 - Firebase, Firestore, Storage, Authentication, usuarios, claves, documentos y payloads no forman parte del shell y no deben modificarse para resolver responsive.
 - Publicación del shell: dashboard CSS v39 / JS v171.
+
+2026-12-15 — Candidato Wishlist V3 en rama aislada, sin fusión ni despliegue; pendiente validación real y QA de desarrollo.

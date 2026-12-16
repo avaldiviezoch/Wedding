@@ -1,3 +1,8 @@
+## 2026-12-15 — Candidato de pase Wishlist V3 TEST (NO fusionado)
+
+- Se prepara rama separada para integrar el transporte compartido POST y correcciones de edición del PR DEV #229, commit 07c824ad, sin sustituir las funciones productivas de preferencias, presentación aleatoria, rutas de compras ni publicación. No modifica persistencia, permisos ni datos reales.
+- Endpoint aislado V3 TEST, con respaldo V2. La fusión requiere validación real de extracción en tiendas, CI del PR DEV y aprobación del cambio validado. Health confirmado; solicitudes reales desde el entorno de revisión 403/1010. Este candidato no es un despliegue; no sustituir el servicio de producción hasta aprobar. Reversión: base 44e43b3.
+
 ## 2026-11-16 — Wishlist PROD: botones de compra en lista compartida
 
 - Cambio incremental sobre el Wishlist ya integrado en main: vista pública muestra Ir al regalo y Marcar como comprado, con confirmación, borde rosa rojizo, etiqueta COMPRADO y contenido atenuado.

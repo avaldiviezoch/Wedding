@@ -1,3 +1,4 @@
+import { fetchProductMetadata } from '../../services/product-metadata.js?v=3-test';
 import { readPlannerStorageKey, subscribePlannerStorageKey, writePlannerStorageKey } from '../../services/planner-cloud.js';
 import { weddingCapabilities } from '../../core/app/permissions.js';
 import { wishlistPublicId, wishlistFriendlySlug, publicGiftPayload } from './share-link.js?v=4';
@@ -264,6 +265,7 @@ export async function mountWishlist(context) {
             <label>Enlace del producto <input type="url" name="url" placeholder="https://tienda.com/producto" required></label>
             <p class="wishlist-help">Pega el enlace de cualquier tienda. Buscaremos nombre, precio e imagen automáticamente.</p>
             <button type="button" class="wishlist-analyze" data-wishlist-analyze>Analizar enlace <span>↗</span></button>
+            <button type="button" class="wishlist-analyze" data-wishlist-manual>Completar manualmente</button>
             <div data-wishlist-details hidden>
               <div class="wishlist-metadata-status" data-wishlist-status role="status"></div>
               <div class="wishlist-metadata-preview" data-wishlist-preview hidden></div>
@@ -358,6 +360,7 @@ export async function mountWishlist(context) {
   });
   const editableFields = [
     { key: 'name', title: 'Nombre del regalo', required: true, placeholder: 'Ej. Freidora de aire', max: 110 },
+    { key: 'image', title: 'Imagen (opcional)', placeholder: 'https://…', max: 4096, type: 'url' },
     { key: 'shop', title: 'Tienda', placeholder: 'Ej. Falabella', max: 65 },
     { key: 'price', title: 'Precio referencial', placeholder: 'Ej. S/ 299.00', max: 40 },
     { key: 'description', title: 'Descripción', placeholder: 'Color, modelo o detalle especial', max: 350 }
@@ -381,7 +384,7 @@ export async function mountWishlist(context) {
     showError('');
   }
   urlInput.addEventListener('input', resetAnalysis);
-  analyze.addEventListener('click', async () => {
+  async function analyzeProduct(manual = false) {
     const url = safeUrl(urlInput.value);
     if (!url) { showError('Pega un enlace válido que empiece con https:// o http://.'); return; }
     resetAnalysis();
@@ -398,12 +401,9 @@ export async function mountWishlist(context) {
     let failed = false;
     let failureReason = '';
     try {
-      const endpoint = new URL('https://migrandia-product-metadata-dev.avaldiviezoch.workers.dev/api/product');
-      endpoint.searchParams.set('url', url);
-      const response = await fetch(endpoint, { signal: controller.signal, headers: { Accept: 'application/json' } });
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) throw new Error(String(payload.error || 'metadata-unavailable'));
-      data = payload.product || {};
+      const result = manual ? {product:{},partial:true} : await fetchProductMetadata(url, { signal: controller.signal });
+      data = result.product;
+      failed = result.partial;
     } catch (error) {
       if (controller.signal.aborted) return;
       failed = true;
@@ -428,8 +428,8 @@ export async function mountWishlist(context) {
     };
     details.hidden = false;
     status.textContent = failed
-      ? 'Esta tienda no entregó los metadatos en este intento. Puedes completar la información disponible manualmente.'
-      : 'Análisis completado. Completa únicamente los datos pendientes.';
+      ? (manual ? 'Completa los datos del regalo.' : 'No se pudo completar el análisis. Revisa o completa los datos disponibles.')
+      : 'Datos encontrados. Revísalos antes de agregar el regalo.';
     preview.replaceChildren();
     const previewImage = element('img', 'wishlist-preview-image');
     if (extracted.image) {
@@ -445,13 +445,13 @@ export async function mountWishlist(context) {
     preview.append(summary);
     preview.hidden = !(extracted.name || extracted.image);
     missing.replaceChildren();
-    const remaining = editableFields.filter(({ key }) => !extracted[key]);
-    if (remaining.length) missing.append(element('p', 'wishlist-missing-caption', 'Completa los datos que no se encontraron (la imagen será automática o genérica):'));
-    else missing.append(element('p', 'wishlist-missing-caption', 'Los datos principales están listos.'));
+    const remaining = editableFields;
+    missing.append(element('p', 'wishlist-missing-caption', 'Revisa o completa los datos del regalo:'));
     remaining.forEach(({ key, title, required, placeholder, max, type }) => {
       const label = element('label', '', title);
       const input = document.createElement(key === 'description' ? 'textarea' : 'input');
       input.name = key;
+      input.value = extracted[key] || '';
       input.placeholder = placeholder;
       input.maxLength = max;
       if (type) input.type = type;
@@ -460,7 +460,9 @@ export async function mountWishlist(context) {
       label.append(input);
       missing.append(label);
     });
-  });
+  }
+  analyze.addEventListener('click', () => void analyzeProduct());
+  root.querySelector('[data-wishlist-manual]').addEventListener('click', () => void analyzeProduct(true));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (wishlistState.saving || !canEditWishlist()) return;
@@ -472,8 +474,9 @@ export async function mountWishlist(context) {
     const data = new FormData(form);
     const item = { ...extracted, preference:String(data.get('preference') || '').trim().replace(/\s+/g,' ').slice(0,100) };
     editableFields.forEach(({ key, max }) => {
-      if (!item[key]) item[key] = String(data.get(key) || '').trim().slice(0, max);
+      item[key] = String(data.get(key) || '').trim().slice(0, max);
     });
+    item.image = safeUrl(item.image);
     if (!item.name) { showError('Escribe el nombre del regalo.'); return; }
     const previous = wishlistState.items;
     wishlistState.items = [{ ...item, id: crypto.randomUUID(), url }, ...previous];
