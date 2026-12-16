@@ -140,3 +140,6 @@ HITO 2026-09-24 — RECONSTRUCCIÓN LIMPIA DEL SHELL MÓVIL:
 - Publicación del shell: dashboard CSS v39 / JS v171.
 
 2026-12-15 — Candidato Wishlist V3 en rama aislada, sin fusión ni despliegue; pendiente validación real y QA de desarrollo.
+
+
+2026-12-15 — Wishlist: el titular confirmó extracción real de LG (V3.1) y reportó tarjetas desproporcionadas con imágenes verticales. Se corrige solo CSS de ambas vistas con un área cuadrada responsive y object-fit:contain; la imagen queda fuera del cálculo de alto de la tarjeta, incluso con recursos extremos. Se versionan las hojas de estilo en las tres entradas HTML. No se cambian compras, preferencias, enlaces, datos, Firebase ni Worker. Regresión visual automatizada con proporciones extremas y seis anchos preparada en DEV; pendiente CI (Chromium local no disponible) y revisión de publicación.
