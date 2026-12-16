@@ -1028,3 +1028,6 @@ Construir las acciones funcionales de los botones de la carátula y luego recons
 - La eliminación explícita utiliza IDs canónicos y administrativos de la respuesta; conserva referencias a otros RSVP y asignaciones de mesas/sillas.
 - El selector ignora registros administrativos de respuestas inexistentes. Sin limpieza automática ni cambios de esquema, reglas, Storage o datos reales durante desarrollo.
 - La recuperación de referencias huérfanas permanece como operación administrativa explícita. Pruebas de regresión con datos ficticios; validación integral y publicación pendientes.
+
+
+2026-12-15 — Wishlist: el titular confirmó extracción real de LG (V3.1) y reportó tarjetas desproporcionadas con imágenes verticales. Se corrige solo CSS de ambas vistas con un área cuadrada responsive y object-fit:contain; la imagen queda fuera del cálculo de alto de la tarjeta, incluso con recursos extremos. Se versionan las hojas de estilo en las tres entradas HTML. No se cambian compras, preferencias, enlaces, datos, Firebase ni Worker. Regresión visual automatizada con proporciones extremas y seis anchos preparada en DEV; pendiente CI (Chromium local no disponible) y revisión de publicación.
