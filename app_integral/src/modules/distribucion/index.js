@@ -84,6 +84,25 @@ function catalogElementSize(definition) {
   };
 }
 
+// The catalog is the source of truth for slim objects (e.g. mirror/divider).
+// Use the same per-axis limits for saved layouts and all size editors.
+function elementDimensionLimits(definition) {
+  return {
+    minWidthM: Math.min(MIN_ELEMENT_METERS, definition?.dimensions.widthM ?? MIN_ELEMENT_METERS),
+    minHeightM: Math.min(MIN_ELEMENT_METERS, definition?.dimensions.heightM ?? MIN_ELEMENT_METERS),
+    maxM: MAX_ELEMENT_METERS
+  };
+}
+
+function validElementDimensions(definition, width, height) {
+  const limits = elementDimensionLimits(definition);
+  return Number.isFinite(width) && Number.isFinite(height)
+    && width >= PLAN_SCALE.metersToPixels(limits.minWidthM)
+    && height >= PLAN_SCALE.metersToPixels(limits.minHeightM)
+    && width <= PLAN_SCALE.metersToPixels(limits.maxM)
+    && height <= PLAN_SCALE.metersToPixels(limits.maxM);
+}
+
 function elementCapabilities(element) {
   return getElementCatalogItem(element)?.capabilities || null;
 }
@@ -355,7 +374,7 @@ function parseDistributionState(value) {
         && polygonArea(points) >= 1
         && !polygonSelfIntersects(points)
       );
-      if (!id || seenElements.has(id) || !definition || x === null || y === null || rotation === null || width === null || height === null || width < PIXELS_PER_METER * MIN_ELEMENT_METERS || height < PIXELS_PER_METER * MIN_ELEMENT_METERS || width > PIXELS_PER_METER * MAX_ELEMENT_METERS || height > PIXELS_PER_METER * MAX_ELEMENT_METERS || !validPoints) {
+      if (!id || seenElements.has(id) || !definition || x === null || y === null || rotation === null || !validElementDimensions(definition, width, height) || !validPoints) {
         throw new Error('La distribución guardada contiene elementos físicos no válidos. No se modificó ningún dato.');
       }
       seenElements.add(id);
@@ -767,8 +786,15 @@ function renderElementInspector(root, element) {
   }
   const capabilities = elementCapabilities(element);
   root.querySelector('[data-distribution-dimensions]').hidden = !capabilities.resizable;
-  root.querySelector('[data-distribution-width]').value = (element.width / PLAN_SCALE.pixelsPerMeter).toFixed(1);
-  root.querySelector('[data-distribution-height]').value = (element.height / PLAN_SCALE.pixelsPerMeter).toFixed(1);
+  const sizeLimits = elementDimensionLimits(definition);
+  const widthInput = root.querySelector('[data-distribution-width]');
+  const heightInput = root.querySelector('[data-distribution-height]');
+  widthInput.min = String(sizeLimits.minWidthM);
+  widthInput.max = String(sizeLimits.maxM);
+  widthInput.value = widthMeters.toFixed(2);
+  heightInput.min = String(sizeLimits.minHeightM);
+  heightInput.max = String(sizeLimits.maxM);
+  heightInput.value = heightMeters.toFixed(2);
   const lockButton = root.querySelector('[data-distribution-toggle-lock]');
   lockButton.hidden = !capabilities.lockable;
   lockButton.textContent = element.locked ? 'Desbloquear' : 'Bloquear';
@@ -1167,6 +1193,7 @@ async function mountDistribucion(context) {
           const selectedElement = physicalElements.find((item) => item.id === selectedElementId);
           if (selectedElement && elementCapabilities(selectedElement).resizable) {
             const definition = getElementCatalogItem(selectedElement);
+            const sizeLimits = elementDimensionLimits(definition);
             const sizeNote = document.createElement('p');
             sizeNote.className = 'distribution-mobile-sheet-note';
             sizeNote.textContent = `${definition.label} · ${(selectedElement.width / PIXELS_PER_METER).toFixed(2)} × ${(selectedElement.height / PIXELS_PER_METER).toFixed(2)} m`;
@@ -1178,8 +1205,8 @@ async function mountDistribucion(context) {
             widthField.textContent = 'Ancho (m)';
             const widthInput = document.createElement('input');
             widthInput.type = 'number';
-            widthInput.min = String(MIN_ELEMENT_METERS);
-            widthInput.max = String(MAX_ELEMENT_METERS);
+            widthInput.min = String(sizeLimits.minWidthM);
+            widthInput.max = String(sizeLimits.maxM);
             widthInput.step = '0.01';
             widthInput.value = (selectedElement.width / PIXELS_PER_METER).toFixed(2);
             widthField.append(widthInput);
@@ -1188,8 +1215,8 @@ async function mountDistribucion(context) {
             heightField.textContent = 'Alto (m)';
             const heightInput = document.createElement('input');
             heightInput.type = 'number';
-            heightInput.min = String(MIN_ELEMENT_METERS);
-            heightInput.max = String(MAX_ELEMENT_METERS);
+            heightInput.min = String(sizeLimits.minHeightM);
+            heightInput.max = String(sizeLimits.maxM);
             heightInput.step = '0.01';
             heightInput.value = (selectedElement.height / PIXELS_PER_METER).toFixed(2);
             heightField.append(heightInput);
@@ -2356,10 +2383,10 @@ async function mountDistribucion(context) {
           const worldDx = camera.clientDeltaToWorld(event.clientX - resize.clientX);
           const worldDy = camera.clientDeltaToWorld(event.clientY - resize.clientY);
           const delta = localDelta(worldDx, worldDy, resize.rotation);
-          const minSize = PIXELS_PER_METER * MIN_ELEMENT_METERS;
-          const maxSize = PIXELS_PER_METER * MAX_ELEMENT_METERS;
-          const nextWidth = Math.max(minSize, Math.min(maxSize, resize.width + resize.xSign * delta.x));
-          const nextHeight = Math.max(minSize, Math.min(maxSize, resize.height + resize.ySign * delta.y));
+          const sizeLimits = elementDimensionLimits(getElementCatalogItem(element));
+          const maxSize = PLAN_SCALE.metersToPixels(sizeLimits.maxM);
+          const nextWidth = Math.max(PLAN_SCALE.metersToPixels(sizeLimits.minWidthM), Math.min(maxSize, resize.width + resize.xSign * delta.x));
+          const nextHeight = Math.max(PLAN_SCALE.metersToPixels(sizeLimits.minHeightM), Math.min(maxSize, resize.height + resize.ySign * delta.y));
           const widthDelta = nextWidth - resize.width;
           const heightDelta = nextHeight - resize.height;
           const angle = resize.rotation * Math.PI / 180;
@@ -2525,11 +2552,9 @@ async function mountDistribucion(context) {
 
       const width = finiteNumber(widthMeters);
       const height = finiteNumber(heightMeters);
-      if (
-        width === null || height === null
-        || width < MIN_ELEMENT_METERS || width > MAX_ELEMENT_METERS
-        || height < MIN_ELEMENT_METERS || height > MAX_ELEMENT_METERS
-      ) {
+      if (width === null || height === null || !validElementDimensions(
+        getElementCatalogItem(element), PLAN_SCALE.metersToPixels(width), PLAN_SCALE.metersToPixels(height)
+      )) {
         renderElementInspector(root, element);
         return false;
       }
@@ -2686,7 +2711,10 @@ async function mountDistribucion(context) {
       const minY = Math.min(...ys);
       const maxX = Math.max(...xs);
       const maxY = Math.max(...ys);
-      if (maxX - minX < PIXELS_PER_METER * MIN_ELEMENT_METERS || maxY - minY < PIXELS_PER_METER * MIN_ELEMENT_METERS) return;
+      if (!validElementDimensions(getAreaCatalogItem(drawingAreaKind), maxX - minX, maxY - minY)) {
+        measureHint.textContent = 'El área debe medir entre 0,5 y 30 m por lado';
+        return;
+      }
       rememberEdit();
       const preset = getAreaPreset(drawingAreaKind);
       const element = createElement('area', minX, minY, 0, {
