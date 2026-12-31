@@ -145,3 +145,5 @@ HITO 2026-09-24 — RECONSTRUCCIÓN LIMPIA DEL SHELL MÓVIL:
 2026-12-15 — Wishlist: el titular confirmó extracción real de LG (V3.1) y reportó tarjetas desproporcionadas con imágenes verticales. Se corrige solo CSS de ambas vistas con un área cuadrada responsive y object-fit:contain; la imagen queda fuera del cálculo de alto de la tarjeta, incluso con recursos extremos. Se versionan las hojas de estilo en las tres entradas HTML. No se cambian compras, preferencias, enlaces, datos, Firebase ni Worker. Regresión visual automatizada con proporciones extremas y seis anchos preparada en DEV; pendiente CI (Chromium local no disponible) y revisión de publicación.
 
 2026-12-31 — Hotfix Distribución: límites por eje coherentes con catálogo; conserva tamaños de espejo y biombo, mesas y propuestas. Pruebas aisladas 4/4. Distribución v141 / dashboard v292-distribution-hotfix. Sin cambios de datos ni persistencia; verificación autenticada pendiente.
+
+HITO DISTRIBUCIÓN — 2026-12-31 (complemento): matriz de interacciones espaciales reubicada en el módulo consumidor. Sin cambios en persistencia. Versiones v142/v293.
