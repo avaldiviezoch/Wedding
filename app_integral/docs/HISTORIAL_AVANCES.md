@@ -1,3 +1,9 @@
+## 2026-12-31 — Hotfix de Distribución (incidencia de carga)
+
+- Causa reproducida: el catálogo crea espejos de 0,20 m y biombos de 0,40 m de fondo, pero la validación V1 exigía 0,50 m para todos los ejes; un elemento legítimo bloqueaba toda la hidratación del plano, mesas y propuestas.
+- Se centralizan los límites por eje según el tamaño de catálogo en la lectura, inspector desktop/móvil y tiradores. Las áreas nuevas mantienen el límite 0,50–30 m. Se conserva el rechazo de geometría inválida; no se altera ni descarta ningún elemento guardado, ni se cambia la serialización, autoguardado, claves, permisos o Firebase.
+- Pruebas Node: 4/4, 56 definiciones, dos propuestas y ocho mesas simuladas, recarga, coordenadas/dimensiones intactas, casos inválidos rechazados. Versiones de Distribución v141 y dashboard v292-distribution-hotfix. Validación con datos reales pendiente de comprobar tras el despliegue. Reversión: revertir exclusivamente este commit.
+
 ## 2026-12-15 — Candidato de pase Wishlist V3 TEST (NO fusionado)
 
 - Se prepara rama separada para integrar el transporte compartido POST y correcciones de edición del PR DEV #229, commit 07c824ad, sin sustituir las funciones productivas de preferencias, presentación aleatoria, rutas de compras ni publicación. No modifica persistencia, permisos ni datos reales.
