@@ -1,3 +1,8 @@
+## 2026-12-31 — Hotfix complementario de reglas espaciales
+
+- Verificación de v141 en dominio productivo: recuperó ocho mesas, diez elementos y la imagen Casa Acapulco. La inicialización detectó una segunda excepción: `SPATIAL_INTERACTIONS is not defined` en el módulo de geometría extraído.
+- La matriz original de interacciones se mueve íntegra al módulo que la consume, sin cambiar sus reglas. Se alinean versiones de importación y se añaden pruebas de todas las familias y superposición geométrica tras hidratación. Distribución v142, dashboard v293-distribution-spatial. No se alteran datos, posiciones, escritura, permisos ni Firebase.
+
 ## 2026-12-31 — Hotfix de Distribución (incidencia de carga)
 
 - Causa reproducida: el catálogo crea espejos de 0,20 m y biombos de 0,40 m de fondo, pero la validación V1 exigía 0,50 m para todos los ejes; un elemento legítimo bloqueaba toda la hidratación del plano, mesas y propuestas.

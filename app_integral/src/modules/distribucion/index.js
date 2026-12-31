@@ -23,7 +23,7 @@ import {
   polygonPerimeter,
   polygonArea,
   polygonSelfIntersects
-} from './spatial-geometry.js?v=1';
+} from './spatial-geometry.js?v=2';
 import { getAreaCatalogItem, getAreaPreset, getCatalogItem, getElementCatalogItem, getVisibleAreaPresets, getVisibleCatalogGroups, resolveCatalogType } from './distribution-catalog.js?v=6';
 import {
   NONE_BACKGROUND_ID,
@@ -68,14 +68,6 @@ const TABLE_EDIT_CAPABILITIES = Object.freeze({
   lockable: false
 });
 
-const SPATIAL_INTERACTIONS = Object.freeze({
-  obstacle: Object.freeze({ table: 'conflict', obstacle: 'conflict', reserved: 'warning', container: 'allow', circulation: 'conflict', restricted: 'conflict', informative: 'allow' }),
-  reserved: Object.freeze({ table: 'conflict', obstacle: 'warning', reserved: 'warning', container: 'allow', circulation: 'warning', restricted: 'conflict', informative: 'allow' }),
-  container: Object.freeze({ table: 'allow', obstacle: 'allow', reserved: 'allow', container: 'allow', circulation: 'allow', restricted: 'allow', informative: 'allow' }),
-  circulation: Object.freeze({ table: 'conflict', obstacle: 'conflict', reserved: 'warning', container: 'allow', circulation: 'allow', restricted: 'conflict', informative: 'allow' }),
-  restricted: Object.freeze({ table: 'conflict', obstacle: 'conflict', reserved: 'conflict', container: 'allow', circulation: 'conflict', restricted: 'conflict', informative: 'allow' }),
-  informative: Object.freeze({ table: 'allow', obstacle: 'allow', reserved: 'allow', container: 'allow', circulation: 'allow', restricted: 'allow', informative: 'allow' })
-});
 
 function catalogElementSize(definition) {
   return {

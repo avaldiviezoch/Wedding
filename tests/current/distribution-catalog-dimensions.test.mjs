@@ -5,8 +5,8 @@ import vm from 'node:vm';
 
 const source = name => readFileSync(new URL('../../app_integral/src/modules/distribucion/' + name, import.meta.url), 'utf8');
 const moduleBody = text => text.replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];\s*/gm, '').replace(/export\s*\{[\s\S]*?\};?\s*$/, '');
-const catalog = vm.runInNewContext(moduleBody(source('distribution-catalog.js')) + '\n({DISTRIBUTION_OBJECT_CATALOG, SPECIALIZED_DISTRIBUTION_OBJECT_CATALOG, LEGACY_AREA_CATALOG, DRAWABLE_AREA_CATALOG, getAreaPreset, getAreaCatalogItem, getCatalogItem})');
-const geometry = vm.runInNewContext(moduleBody(source('spatial-geometry.js')) + '\n({polygonArea, polygonSelfIntersects})');
+const catalog = vm.runInNewContext(moduleBody(source('distribution-catalog.js')) + '\n({DISTRIBUTION_OBJECT_CATALOG, SPECIALIZED_DISTRIBUTION_OBJECT_CATALOG, LEGACY_AREA_CATALOG, DRAWABLE_AREA_CATALOG, getAreaPreset, getAreaCatalogItem, getCatalogItem, getElementCatalogItem})');
+const geometry = vm.runInNewContext(moduleBody(source('spatial-geometry.js')) + '\n({polygonArea, polygonSelfIntersects, spatialRuleFor, spatialShapeForElement, spatialShapesIntersect, shapeBoundaryDistance})', {getElementCatalogItem: catalog.getElementCatalogItem});
 const runtime = source('index.js');
 const part = (start, end) => {
   const a = runtime.indexOf(start), b = runtime.indexOf(end, a + start.length);
@@ -103,4 +103,27 @@ test('shared size rules keep normal, slim and area limits consistent', () => {
   assert.equal(api.validElementDimensions(bar, 32, 15.99), false);
   assert.equal(api.validElementDimensions(area, 960, 960), true);
   assert.equal(api.validElementDimensions(area, 961, 960), false);
+});
+
+test('every catalog type resolves spatial conflict rules against tables and every other type', () => {
+  for (const item of allElements) {
+    assert.ok(['conflict', 'warning', 'allow'].includes(geometry.spatialRuleFor(item, 'table')));
+    for (const target of allElements) {
+      assert.ok(['conflict', 'warning', 'allow'].includes(geometry.spatialRuleFor(item, target)));
+    }
+  }
+  assert.equal(geometry.spatialRuleFor({type:'bar'}, 'table'), 'conflict');
+  assert.equal(geometry.spatialRuleFor({type:'area', areaKind:'tent'}, 'table'), 'allow');
+  assert.equal(geometry.spatialRuleFor({type:'bar'}, {type:'area', areaKind:'tent'}), 'allow');
+  assert.equal(geometry.spatialRuleFor({type:'mirror'}, {type:'divider'}), 'conflict');
+});
+
+test('spatial rule and overlap evaluation execute together after saved data hydration', () => {
+  const loaded = api.parseDistributionState(makeState());
+  const bar = loaded.proposals[0].elements.find(e => e.type === 'bar');
+  const shape = geometry.spatialShapeForElement(bar);
+  assert.ok(shape);
+  assert.equal(geometry.spatialRuleFor(bar, 'table'), 'conflict');
+  assert.equal(geometry.spatialShapesIntersect(shape, {kind:'circle', x:bar.x+bar.width/2, y:bar.y+bar.height/2, radius:5}), true);
+  assert.equal(geometry.spatialShapesIntersect(shape, {kind:'circle', x:bar.x+10000, y:bar.y+10000, radius:5}), false);
 });
